@@ -4,6 +4,10 @@ GPS: OpenStreetMap
 Flutter Map (or flutter_map)
 Backend spring boot
 API: Overpass API (for OSM data)
+database: posgressql
+psql credentials:
+username=postgres
+password=1234
 
 
 🔑 Core Features (MVP)
