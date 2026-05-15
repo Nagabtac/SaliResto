@@ -80,20 +80,11 @@ class FavoritesScreen extends StatelessWidget {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (restaurant.cuisine != null)
-                        Text(restaurant.cuisine!),
-                      if (restaurant.address != null)
-                        Text(
-                          restaurant.address!,
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      if (restaurant.rating != null)
-                        Row(
-                          children: [
-                            Icon(Icons.star, color: Colors.yellow[700], size: 16),
-                            Text(' ${restaurant.rating}'),
-                          ],
-                        ),
+                      Text(restaurant.type ?? 'Restaurant'),
+                      Text(
+                        '${restaurant.municipality ?? "La Union"} • ${restaurant.category ?? "Restaurant"}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
                     ],
                   ),
                   trailing: PopupMenuButton(
@@ -132,7 +123,7 @@ class FavoritesScreen extends StatelessWidget {
                     onSelected: (value) {
                       switch (value) {
                         case 'navigate':
-                          _openExternalMap(restaurant.lat, restaurant.lon);
+                          _openExternalMap(restaurant.latitude, restaurant.longitude);
                           break;
                         case 'view_on_map':
                           context.read<RestaurantProvider>().setSelectedRestaurant(restaurant);

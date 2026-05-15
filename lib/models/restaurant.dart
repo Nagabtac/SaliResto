@@ -1,24 +1,26 @@
 class Restaurant {
   final String id;
   final String name;
-  final double lat;
-  final double lon;
+  final double latitude;
+  final double longitude;
+  final String? type;
+  final String? municipality;
+  final String? category;
   final String? cuisine;
-  final double? rating;
   final String? address;
   final Map<String, dynamic>? tags;
-  final bool? isOpen;
 
   Restaurant({
     required this.id,
     required this.name,
-    required this.lat,
-    required this.lon,
+    required this.latitude,
+    required this.longitude,
+    this.type,
+    this.municipality,
+    this.category,
     this.cuisine,
-    this.rating,
     this.address,
     this.tags,
-    this.isOpen,
   });
 
   factory Restaurant.fromOsmData(Map<String, dynamic> data) {
@@ -27,20 +29,73 @@ class Restaurant {
     return Restaurant(
       id: data['id'].toString(),
       name: tags['name'] ?? 'Unknown Restaurant',
-      lat: data['lat']?.toDouble() ?? 0.0,
-      lon: data['lon']?.toDouble() ?? 0.0,
-      cuisine: tags['cuisine'] ?? _getCuisineFromTags(tags),
+      latitude: data['lat']?.toDouble() ?? 0.0,
+      longitude: data['lon']?.toDouble() ?? 0.0,
+      type: _getTypeFromTags(tags),
+      municipality: _getMunicipalityFromTags(tags),
+      category: _getCategoryFromTags(tags),
+      cuisine: tags['cuisine'],
       address: _buildAddress(tags),
       tags: tags,
-      isOpen: _parseOpeningHours(tags['opening_hours']),
     );
   }
 
-  static String? _getCuisineFromTags(Map<String, dynamic> tags) {
-    if (tags['amenity'] == 'cafe') return 'Cafe';
-    if (tags['amenity'] == 'fast_food') return 'Fast Food';
-    if (tags['amenity'] == 'restaurant') return 'Restaurant';
-    return tags['cuisine'];
+  static String _getTypeFromTags(Map<String, dynamic> tags) {
+    final amenity = tags['amenity'];
+    if (amenity == 'cafe') return 'Café';
+    if (amenity == 'fast_food') return 'Fast Food';
+    if (amenity == 'bar') return 'Bar';
+    if (amenity == 'food_court') return 'Food Court';
+    if (amenity == 'restaurant') {
+      if (tags['cuisine'] != null) {
+        return '${_capitalizeCuisine(tags['cuisine'])} Restaurant';
+      }
+      return 'Restaurant';
+    }
+    return 'Restaurant';
+  }
+
+  static String _getMunicipalityFromTags(Map<String, dynamic> tags) {
+    // Try to get municipality from various address tags
+    if (tags['addr:city'] != null) return tags['addr:city'];
+    if (tags['addr:municipality'] != null) return tags['addr:municipality'];
+    
+    // Common La Union municipalities
+    final address = tags['addr:full'] ?? tags['address'] ?? '';
+    if (address.toString().toLowerCase().contains('san juan')) return 'San Juan';
+    if (address.toString().toLowerCase().contains('san fernando')) return 'San Fernando';
+    if (address.toString().toLowerCase().contains('bauang')) return 'Bauang';
+    if (address.toString().toLowerCase().contains('bacnotan')) return 'Bacnotan';
+    if (address.toString().toLowerCase().contains('naguilian')) return 'Naguilian';
+    if (address.toString().toLowerCase().contains('rosario')) return 'Rosario';
+    
+    return 'La Union';
+  }
+
+  static String _getCategoryFromTags(Map<String, dynamic> tags) {
+    final amenity = tags['amenity'];
+    final cuisine = tags['cuisine']?.toString().toLowerCase() ?? '';
+    
+    // Map to our categories
+    if (amenity == 'cafe') return 'Cafe';
+    if (amenity == 'food_court') return 'Food Park';
+    if (amenity == 'fast_food') return 'Restaurant';
+    
+    // Cuisine-based categories
+    if (cuisine.contains('seafood')) return 'Seafood';
+    if (cuisine.contains('filipino') || cuisine.contains('philippine')) return 'Filipino';
+    if (cuisine.contains('greek')) return 'Greek';
+    if (cuisine.contains('thai')) return 'Thai';
+    if (cuisine.contains('mexican')) return 'Mexican';
+    if (cuisine.contains('bakery') || cuisine.contains('cake')) return 'Bakery';
+    
+    return 'Restaurant';
+  }
+
+  static String _capitalizeCuisine(String cuisine) {
+    return cuisine.split('_').map((word) => 
+      word.isEmpty ? '' : word[0].toUpperCase() + word.substring(1)
+    ).join(' ');
   }
 
   static String? _buildAddress(Map<String, dynamic> tags) {
@@ -51,25 +106,18 @@ class Restaurant {
     return addressParts.isNotEmpty ? addressParts.join(', ') : null;
   }
 
-  static bool? _parseOpeningHours(String? openingHours) {
-    if (openingHours == null) return null;
-    // Simple check - in real app, use a proper opening hours parser
-    final now = DateTime.now();
-    final hour = now.hour;
-    return hour >= 6 && hour <= 22; // Assume open 6 AM to 10 PM
-  }
-
   Map<String, dynamic> toJson() {
     return {
       'id': id,
       'name': name,
-      'lat': lat,
-      'lon': lon,
+      'latitude': latitude,
+      'longitude': longitude,
+      'type': type,
+      'municipality': municipality,
+      'category': category,
       'cuisine': cuisine,
-      'rating': rating,
       'address': address,
       'tags': tags,
-      'isOpen': isOpen,
     };
   }
 
@@ -77,13 +125,18 @@ class Restaurant {
     return Restaurant(
       id: json['id'],
       name: json['name'],
-      lat: json['lat'],
-      lon: json['lon'],
+      latitude: json['latitude'],
+      longitude: json['longitude'],
+      type: json['type'],
+      municipality: json['municipality'],
+      category: json['category'],
       cuisine: json['cuisine'],
-      rating: json['rating'],
       address: json['address'],
       tags: json['tags'],
-      isOpen: json['isOpen'],
     );
   }
+
+  // Helper getters for backward compatibility
+  double get lat => latitude;
+  double get lon => longitude;
 }

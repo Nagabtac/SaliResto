@@ -1,158 +1,225 @@
-# SaLi Resto App
+# SaLi Resto App - La Union Edition
 
-A Flutter restaurant finder app using OpenStreetMap data to help users discover nearby restaurants.
+A Flutter-based restaurant finder app specifically designed for La Union, Philippines. This app uses OpenStreetMap data to discover restaurants, cafes, and food establishments across La Union.
 
 ## Features
 
-- 🗺️ Interactive map with restaurant markers
-- 📍 Real-time location tracking
-- 🔍 Search restaurants by name or cuisine
-- 🎯 Advanced filtering (distance, cuisine, open now)
-- ⭐ Favorites system with local storage
-- 🧭 External navigation integration
-- 📱 Responsive UI with dashboard overview
+- 📍 **La Union Focused**: Automatically limited to La Union province boundaries
+- 🗺️ **Interactive Map**: View all restaurants on an OpenStreetMap-powered map
+- 🔍 **Smart Search**: Search by restaurant name, cuisine, or type
+- 🏷️ **Category Filtering**: Filter by Cafe, Restaurant, Seafood, Filipino, Greek, Thai, Mexican, Bakery, and Food Park
+- 📍 **Municipality Filter**: Browse restaurants by municipality
+- ⭐ **Favorites**: Save your favorite restaurants for quick access
+- 📱 **Navigation**: Direct integration with Google Maps for directions
+- 🌐 **Real-time Data**: Fetches accurate location data from OpenStreetMap
 
-## Tech Stack
+## Coverage Area
 
-- **Frontend**: Flutter
-- **Maps**: OpenStreetMap with flutter_map
-- **Data Source**: Overpass API (OSM data)
+This app covers restaurants in La Union province, Philippines:
+- San Juan
+- San Fernando
+- Bauang
+- Bacnotan
+- Naguilian
+- Rosario
+- And other La Union municipalities
+
+**Bounding Box:**
+- Latitude: 16.0° to 16.9°
+- Longitude: 120.2° to 120.5°
+
+## Categories
+
+The app automatically categorizes restaurants based on OpenStreetMap data:
+- Cafe
+- Restaurant
+- Seafood
+- Filipino
+- Greek
+- Thai
+- Mexican
+- Bakery
+- Food Park
+
+## Technology Stack
+
+- **Framework**: Flutter
 - **State Management**: Provider
-- **Location**: Geolocator
-- **Storage**: SharedPreferences
+- **Maps**: flutter_map with OpenStreetMap
+- **Data Source**: OpenStreetMap Overpass API
+- **Location**: geolocator
+- **Storage**: shared_preferences (for favorites)
 
-## Setup Instructions
+## Getting Started
 
 ### Prerequisites
+
 - Flutter SDK (>=2.17.0)
+- Dart SDK
 - Android Studio / VS Code
 - Android device or emulator
+- Internet connection (for map tiles and restaurant data)
 
 ### Installation
 
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd sali_resto_app
-   ```
-
-2. **Install dependencies**
+1. Clone the repository
+2. Install dependencies:
    ```bash
    flutter pub get
    ```
-
-3. **Run the app**
+3. Run the app:
    ```bash
    flutter run
    ```
 
 ### Permissions
 
-The app requires location permissions to function properly. On first launch, grant location access when prompted.
+The app requires:
+- **Location Permission**: To show your current location and calculate distances
+- **Internet Access**: To fetch restaurant data and map tiles
 
-## App Structure
+## How It Works
+
+### Data Fetching
+
+The app uses the Overpass API to query OpenStreetMap data within La Union boundaries:
+
+```dart
+// Fetches all restaurants, cafes, fast food, bars, and food courts in La Union
+[out:json][timeout:25];
+(
+  node["amenity"="restaurant"](16.0,120.2,16.9,120.5);
+  node["amenity"="cafe"](16.0,120.2,16.9,120.5);
+  node["amenity"="fast_food"](16.0,120.2,16.9,120.5);
+  node["amenity"="bar"](16.0,120.2,16.9,120.5);
+  node["amenity"="food_court"](16.0,120.2,16.9,120.5);
+);
+```
+
+### Smart Categorization
+
+The app automatically categorizes restaurants based on:
+- **Amenity tags**: cafe, restaurant, fast_food, bar, food_court
+- **Cuisine tags**: seafood, filipino, greek, thai, mexican, etc.
+- **Name patterns**: Identifies bakeries and other specialty establishments
+
+### Municipality Detection
+
+The app attempts to determine the municipality from:
+- OpenStreetMap address tags (addr:city, addr:municipality)
+- Address text analysis
+- Falls back to "La Union" if specific municipality cannot be determined
+
+## Project Structure
 
 ```
 lib/
-├── main.dart                 # App entry point
+├── main.dart                          # App entry point
 ├── models/
-│   └── restaurant.dart       # Restaurant data model
+│   └── restaurant.dart                # Restaurant data model with OSM parsing
 ├── providers/
-│   ├── restaurant_provider.dart  # Restaurant state management
-│   └── favorites_provider.dart   # Favorites state management
+│   ├── restaurant_provider.dart       # Restaurant state management
+│   └── favorites_provider.dart        # Favorites state management
 ├── screens/
-│   ├── dashboard_screen.dart     # Home dashboard
-│   ├── map_screen.dart          # Interactive map
-│   └── favorites_screen.dart    # Saved restaurants
+│   ├── dashboard_screen.dart          # Home dashboard
+│   ├── map_screen.dart                # Interactive map view
+│   └── favorites_screen.dart          # Saved favorites
 ├── services/
-│   ├── osm_service.dart         # OpenStreetMap API calls
-│   └── location_service.dart    # Location utilities
+│   ├── osm_service.dart               # OpenStreetMap API integration
+│   └── location_service.dart          # GPS & location utilities
 └── widgets/
-    └── filter_dialog.dart       # Filter options UI
+    └── filter_dialog.dart             # Filter UI component
 ```
 
-## Key Features Implementation
+## Features in Detail
 
-### 1. Map Display
-- Uses OpenStreetMap tiles via flutter_map
-- Shows user location and restaurant markers
-- Supports zoom, pan, and marker clustering
+### 1. Dashboard
+- Quick overview of available restaurants
+- Summary cards showing total restaurants and favorites
+- List of nearby restaurants with distances
+- Quick access to map, favorites, and search
 
-### 2. Restaurant Data
-- Fetches data from Overpass API (OpenStreetMap)
-- Parses restaurant information (name, cuisine, location)
-- Handles API rate limits with fallback data
+### 2. Map View
+- Interactive map centered on La Union
+- Restaurant markers for all establishments
+- Tap markers to view details
+- Filter and search functionality
+- Recenter button to return to your location
+- Direct navigation to favorites
 
 ### 3. Search & Filter
-- Text-based search for restaurant names
-- Filter by distance, cuisine type, and opening hours
-- Real-time results updating
+- Text search across restaurant names, cuisines, and types
+- Category filter (10 categories)
+- Municipality filter
+- Real-time results
+- Distance-based sorting
 
-### 4. Favorites System
-- Local storage using SharedPreferences
-- Add/remove restaurants from favorites
-- Persistent across app sessions
+### 4. Favorites
+- Save restaurants for quick access
+- Persistent storage using SharedPreferences
+- Quick navigation and directions
+- Remove or clear all favorites
 
-### 5. Navigation
-- Integration with external map apps
-- Direct navigation to restaurant locations
+## Data Accuracy
 
-## API Usage
+The app uses real-time data from OpenStreetMap, which means:
+- ✅ Accurate GPS coordinates
+- ✅ Community-maintained and updated
+- ✅ Free and open-source data
+- ⚠️ Data completeness depends on OSM contributors
+- ⚠️ Some restaurants may not be in OSM database yet
 
-The app uses the Overpass API to query OpenStreetMap data:
-
-```dart
-// Example query for nearby restaurants
-[out:json][timeout:25];
-(
-  node["amenity"="restaurant"](around:1000,lat,lon);
-  node["amenity"="cafe"](around:1000,lat,lon);
-  node["amenity"="fast_food"](around:1000,lat,lon);
-);
-out;
-```
+**Help improve the data**: You can contribute to OpenStreetMap by adding missing restaurants at [openstreetmap.org](https://www.openstreetmap.org)
 
 ## Known Limitations
 
-1. **Data Completeness**: OSM data may be incomplete in some areas
-2. **Rate Limits**: Overpass API has usage limits
-3. **Opening Hours**: Limited parsing of complex opening hour formats
-4. **Offline Mode**: Requires internet connection for map tiles and data
+1. **Data Completeness**: Not all restaurants may be in OpenStreetMap
+2. **API Rate Limits**: Overpass API has usage limits (usually not an issue for normal use)
+3. **Internet Required**: Needs connection for initial data fetch and map tiles
+4. **Municipality Detection**: May not always accurately detect specific municipality
+
+## Troubleshooting
+
+### No Restaurants Showing
+- Check your internet connection
+- Wait a moment for the API to respond
+- Try refreshing by pulling down on the list
+
+### Location Issues
+- Ensure location permissions are granted
+- Check if location services are enabled
+- App will default to San Juan center if location unavailable
+
+### Map Not Loading
+- Check internet connection
+- Verify OpenStreetMap tiles are accessible
+- Try restarting the app
+
+## Contributing
+
+Want to help improve the app?
+1. Report missing restaurants on OpenStreetMap
+2. Submit bug reports or feature requests
+3. Contribute code improvements
+4. Share feedback on accuracy
 
 ## Future Enhancements
 
 - [ ] Offline map caching
 - [ ] User reviews and ratings
-- [ ] Photo integration
-- [ ] Route planning
-- [ ] Push notifications for nearby restaurants
-- [ ] Social features (sharing, recommendations)
-
-## Troubleshooting
-
-### Location Issues
-- Ensure location permissions are granted
-- Check if location services are enabled on device
-- Try restarting the app if location doesn't update
-
-### Map Loading Issues
-- Check internet connection
-- Verify OpenStreetMap tiles are accessible
-- Clear app cache if tiles don't load
-
-### API Errors
-- Overpass API may be temporarily unavailable
-- App will show fallback data in case of API failures
-- Check console logs for detailed error messages
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly
-5. Submit a pull request
+- [ ] Restaurant photos
+- [ ] Operating hours display
+- [ ] Contact information
+- [ ] Menu previews
+- [ ] Reservation integration
+- [ ] Social sharing
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is for educational purposes and uses open-source data from OpenStreetMap.
+
+## Credits
+
+- Map data © [OpenStreetMap](https://www.openstreetmap.org) contributors
+- Map tiles © OpenStreetMap
+- Built with Flutter and flutter_map

@@ -15,29 +15,39 @@ class RestaurantProvider with ChangeNotifier {
   Restaurant? _selectedRestaurant;
 
   // Filters
-  double _maxDistance = 2000; // meters (default 2km)
-  String? _cuisineFilter;
-  bool _openNowOnly = false;
+  String _searchQuery = '';
+  String _categoryFilter = 'All';
+  String _municipalityFilter = 'All';
 
   List<Restaurant> get restaurants => _filteredRestaurants;
   LatLng? get userLocation => _userLocation;
   bool get isLoading => _isLoading;
   String? get error => _error;
   Restaurant? get selectedRestaurant => _selectedRestaurant;
-  double get maxDistance => _maxDistance;
-  String? get cuisineFilter => _cuisineFilter;
-  bool get openNowOnly => _openNowOnly;
+  String get searchQuery => _searchQuery;
+  String get categoryFilter => _categoryFilter;
+  String get municipalityFilter => _municipalityFilter;
 
-  Future<void> initializeLocation() async {
+  // La Union center coordinates (San Juan area)
+  static const LatLng laUnionCenter = LatLng(16.6765, 120.3412);
+
+  Future<void> initialize() async {
     _isLoading = true;
     _error = null;
     notifyListeners();
 
     try {
-      _userLocation = await LocationService.getCurrentLocation();
-      if (_userLocation != null) {
-        await fetchNearbyRestaurants();
+      // Try to get user location, but don't fail if unavailable
+      try {
+        _userLocation = await LocationService.getCurrentLocation();
+      } catch (e) {
+        // If location fails, use La Union center
+        _userLocation = laUnionCenter;
+        print('Using default location: $e');
       }
+
+      // Load all restaurants from OSM for La Union
+      await loadRestaurants();
     } catch (e) {
       _error = e.toString();
     } finally {
@@ -46,20 +56,14 @@ class RestaurantProvider with ChangeNotifier {
     }
   }
 
-  Future<void> fetchNearbyRestaurants() async {
-    if (_userLocation == null) return;
-
+  Future<void> loadRestaurants() async {
     _isLoading = true;
     _error = null;
     notifyListeners();
 
     try {
-      _restaurants = await _osmService.fetchNearbyRestaurants(
-        _userLocation!.latitude,
-        _userLocation!.longitude,
-        radius: _maxDistance.toInt(),
-      );
-      _applyFilters();
+      _restaurants = await _osmService.fetchLaUnionRestaurants();
+      await applyFilters();
     } catch (e) {
       _error = e.toString();
     } finally {
@@ -69,38 +73,98 @@ class RestaurantProvider with ChangeNotifier {
   }
 
   Future<void> searchRestaurants(String query) async {
-    if (_userLocation == null || query.isEmpty) {
-      _filteredRestaurants = _restaurants;
-      notifyListeners();
-      return;
-    }
+    _searchQuery = query;
+    // Just apply filters with the search query - no API call needed
+    // The applyFilters method already does partial matching with contains()
+    await applyFilters();
+  }
 
-    _isLoading = true;
-    notifyListeners();
-
-    try {
-      final searchResults = await _osmService.searchRestaurants(
-        query,
-        _userLocation!.latitude,
-        _userLocation!.longitude,
-      );
-      
-      // Combine search results with existing restaurants
-      final allRestaurants = [..._restaurants, ...searchResults];
-      final uniqueRestaurants = <String, Restaurant>{};
-      
-      for (final restaurant in allRestaurants) {
-        uniqueRestaurants[restaurant.id] = restaurant;
+  Future<void> applyFilters() async {
+    _filteredRestaurants = _restaurants.where((restaurant) {
+      // Text search with partial matching
+      if (_searchQuery.isNotEmpty) {
+        final searchLower = _searchQuery.toLowerCase();
+        final nameLower = restaurant.name.toLowerCase();
+        final typeLower = restaurant.type?.toLowerCase() ?? '';
+        final municipalityLower = restaurant.municipality?.toLowerCase() ?? '';
+        final cuisineLower = restaurant.cuisine?.toLowerCase() ?? '';
+        
+        // Check if search query matches any part of the restaurant data
+        final matchesName = nameLower.contains(searchLower);
+        final matchesType = typeLower.contains(searchLower);
+        final matchesMunicipality = municipalityLower.contains(searchLower);
+        final matchesCuisine = cuisineLower.contains(searchLower);
+        
+        // Also check if any word in the name starts with the search query
+        final nameWords = nameLower.split(' ');
+        final matchesWordStart = nameWords.any((word) => word.startsWith(searchLower));
+        
+        if (!matchesName && !matchesType && !matchesMunicipality && !matchesCuisine && !matchesWordStart) {
+          return false;
+        }
       }
-      
-      _restaurants = uniqueRestaurants.values.toList();
-      _applyFilters();
-    } catch (e) {
-      _error = e.toString();
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+
+      // Category filter
+      if (_categoryFilter != 'All') {
+        if (restaurant.category != _categoryFilter) {
+          return false;
+        }
+      }
+
+      // Municipality filter
+      if (_municipalityFilter != 'All') {
+        if (restaurant.municipality != _municipalityFilter) {
+          return false;
+        }
+      }
+
+      return true;
+    }).toList();
+
+    // Sort by relevance when searching
+    if (_searchQuery.isNotEmpty) {
+      final searchLower = _searchQuery.toLowerCase();
+      _filteredRestaurants.sort((a, b) {
+        final aName = a.name.toLowerCase();
+        final bName = b.name.toLowerCase();
+        
+        // Prioritize exact starts
+        final aStartsWith = aName.startsWith(searchLower);
+        final bStartsWith = bName.startsWith(searchLower);
+        
+        if (aStartsWith && !bStartsWith) return -1;
+        if (!aStartsWith && bStartsWith) return 1;
+        
+        // Then prioritize word starts
+        final aWords = aName.split(' ');
+        final bWords = bName.split(' ');
+        final aWordStarts = aWords.any((word) => word.startsWith(searchLower));
+        final bWordStarts = bWords.any((word) => word.startsWith(searchLower));
+        
+        if (aWordStarts && !bWordStarts) return -1;
+        if (!aWordStarts && bWordStarts) return 1;
+        
+        // Finally sort alphabetically
+        return aName.compareTo(bName);
+      });
+    } else {
+      // Sort by distance if user location is available and not searching
+      if (_userLocation != null) {
+        _filteredRestaurants.sort((a, b) {
+          final distanceA = LocationService.calculateDistance(
+            _userLocation!,
+            LatLng(a.latitude, a.longitude),
+          );
+          final distanceB = LocationService.calculateDistance(
+            _userLocation!,
+            LatLng(b.latitude, b.longitude),
+          );
+          return distanceA.compareTo(distanceB);
+        });
+      }
     }
+
+    notifyListeners();
   }
 
   void setSelectedRestaurant(Restaurant? restaurant) {
@@ -108,82 +172,53 @@ class RestaurantProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  void setMaxDistance(double distance) {
-    _maxDistance = distance;
-    _applyFilters();
-    notifyListeners();
+  Future<void> setCategoryFilter(String category) async {
+    _categoryFilter = category;
+    await applyFilters();
   }
 
-  void setCuisineFilter(String? cuisine) {
-    _cuisineFilter = cuisine;
-    _applyFilters();
-    notifyListeners();
+  Future<void> setMunicipalityFilter(String municipality) async {
+    _municipalityFilter = municipality;
+    await applyFilters();
   }
 
-  void setOpenNowFilter(bool openNow) {
-    _openNowOnly = openNow;
-    _applyFilters();
-    notifyListeners();
+  Future<void> clearFilters() async {
+    _searchQuery = '';
+    _categoryFilter = 'All';
+    _municipalityFilter = 'All';
+    await applyFilters();
   }
 
-  void clearFilters() {
-    _maxDistance = 0; // No limit
-    _cuisineFilter = null;
-    _openNowOnly = false;
-    _applyFilters();
-    notifyListeners();
+  Future<List<String>> getCategories() async {
+    return [
+      'All',
+      'Cafe',
+      'Restaurant',
+      'Carinderia',
+      'Seafood',
+      'Filipino',
+      'Greek',
+      'Thai',
+      'Mexican',
+      'Bakery',
+      'Food Park',
+    ];
   }
 
-  void _applyFilters() {
-    _filteredRestaurants = _restaurants.where((restaurant) {
-      // Distance filter - skip if distance is 0 (no limit)
-      if (_maxDistance > 0 && _userLocation != null) {
-        final distance = LocationService.calculateDistance(
-          _userLocation!,
-          LatLng(restaurant.lat, restaurant.lon),
-        );
-        if (distance > _maxDistance) return false;
-      }
-
-      // Cuisine filter
-      if (_cuisineFilter != null && _cuisineFilter!.isNotEmpty) {
-        if (restaurant.cuisine?.toLowerCase() != _cuisineFilter!.toLowerCase()) {
-          return false;
-        }
-      }
-
-      // Open now filter
-      if (_openNowOnly && restaurant.isOpen != true) {
-        return false;
-      }
-
-      return true;
-    }).toList();
-
-    // Sort by distance if user location is available
-    if (_userLocation != null) {
-      _filteredRestaurants.sort((a, b) {
-        final distanceA = LocationService.calculateDistance(
-          _userLocation!,
-          LatLng(a.lat, a.lon),
-        );
-        final distanceB = LocationService.calculateDistance(
-          _userLocation!,
-          LatLng(b.lat, b.lon),
-        );
-        return distanceA.compareTo(distanceB);
-      });
-    }
-  }
-
-  List<String> get availableCuisines {
-    final cuisines = _restaurants
-        .map((r) => r.cuisine)
-        .where((c) => c != null)
-        .cast<String>()
+  Future<List<String>> getMunicipalities() async {
+    final municipalities = _restaurants
+        .map((r) => r.municipality ?? 'La Union')
         .toSet()
-        .toList();
-    cuisines.sort();
-    return cuisines;
+        .toList()
+      ..sort();
+    return ['All', ...municipalities];
+  }
+
+  double? getDistanceToRestaurant(Restaurant restaurant) {
+    if (_userLocation == null) return null;
+    return LocationService.calculateDistance(
+      _userLocation!,
+      LatLng(restaurant.latitude, restaurant.longitude),
+    );
   }
 }

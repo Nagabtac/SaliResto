@@ -13,7 +13,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<RestaurantProvider>().initializeLocation();
+      context.read<RestaurantProvider>().initialize();
       context.read<FavoritesProvider>().loadFavorites();
     });
   }
@@ -24,13 +24,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       builder: (context, restaurantProvider, favoritesProvider, child) {
         final nearbyRestaurants = restaurantProvider.restaurants.length;
         final favoritesCount = favoritesProvider.favorites.length;
-        final openNow = restaurantProvider.restaurants
-            .where((r) => r.isOpen == true)
-            .length;
 
         return Scaffold(
           appBar: AppBar(
-            title: Text('SaLi Resto'),
+            title: Text('SaLi Resto - La Union'),
             elevation: 0,
           ),
           body: Padding(
@@ -41,9 +38,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    buildDashboardCard('Nearby', nearbyRestaurants, Colors.orange),
+                    buildDashboardCard('Total', nearbyRestaurants, Colors.orange),
                     buildDashboardCard('Favorites', favoritesCount, Colors.red),
-                    buildDashboardCard('Open Now', openNow, Colors.green),
+                    buildDashboardCard('La Union', nearbyRestaurants, Colors.green),
                   ],
                 ),
 
@@ -92,7 +89,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Nearby Restaurants',
+                        'La Union Restaurants',
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.bold),
                       ),
@@ -107,10 +104,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             itemCount: restaurantProvider.restaurants.take(5).length,
                             itemBuilder: (context, index) {
                               final restaurant = restaurantProvider.restaurants[index];
+                              final distance = restaurantProvider.getDistanceToRestaurant(restaurant);
                               return buildRestaurantTile(
                                 restaurant.name,
-                                restaurant.cuisine ?? 'Restaurant',
-                                restaurant.rating ?? 4.0,
+                                restaurant.type ?? 'Restaurant',
+                                restaurant.municipality ?? 'La Union',
+                                distance,
+                                index,
                               );
                             },
                           ),
@@ -168,24 +168,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   /// Restaurant Tile
-  Widget buildRestaurantTile(String name, String type, double rating) {
-    return Card(
-      margin: EdgeInsets.symmetric(vertical: 6),
-      child: ListTile(
-        leading: Icon(Icons.restaurant, color: Colors.orange),
-        title: Text(name),
-        subtitle: Text(type),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.star, color: Colors.yellow[700]),
-            Text(rating.toStringAsFixed(1)),
-          ],
-        ),
-        onTap: () {
-          Navigator.pushNamed(context, '/map');
-        },
-      ),
+  Widget buildRestaurantTile(String name, String type, String municipality, double? distance, int index) {
+    return Consumer<RestaurantProvider>(
+      builder: (context, provider, child) {
+        final restaurant = provider.restaurants[index];
+        return Card(
+          margin: EdgeInsets.symmetric(vertical: 6),
+          child: ListTile(
+            leading: Icon(Icons.restaurant, color: Colors.orange),
+            title: Text(name),
+            subtitle: Text('$type • $municipality'),
+            trailing: distance != null
+                ? Text('${(distance / 1000).toStringAsFixed(1)} km')
+                : null,
+            onTap: () {
+              // Select the restaurant
+              provider.setSelectedRestaurant(restaurant);
+              // Navigate to map
+              Navigator.pushNamed(context, '/map');
+            },
+          ),
+        );
+      },
     );
   }
 }

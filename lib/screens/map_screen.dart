@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/restaurant_provider.dart';
 import '../providers/favorites_provider.dart';
 import '../widgets/filter_dialog.dart';
+import '../services/routing_service.dart';
+import 'restaurant_details_screen.dart';
 
 class MapScreen extends StatefulWidget {
   @override
@@ -15,14 +17,37 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
+  final RoutingService _routingService = RoutingService();
+  
+  LatLng? _navigationDestination;
+  List<LatLng> _routePoints = [];
+  bool _isLoadingRoute = false;
+  double? _routeDistance;
+  double? _routeDuration;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final provider = context.read<RestaurantProvider>();
-      if (provider.userLocation == null) {
-        provider.initializeLocation();
+      if (provider.restaurants.isEmpty) {
+        provider.initialize();
+      }
+      
+      // If a restaurant is selected, center on it and show details
+      if (provider.selectedRestaurant != null) {
+        final restaurant = provider.selectedRestaurant!;
+        _mapController.move(
+          LatLng(restaurant.latitude, restaurant.longitude),
+          16,
+        );
+        
+        // Show restaurant details after a short delay
+        Future.delayed(Duration(milliseconds: 500), () {
+          if (mounted) {
+            _onMarkerTap(restaurant);
+          }
+        });
       }
     });
   }
@@ -66,6 +91,18 @@ class _MapScreenState extends State<MapScreen> {
                           subdomains: ['a', 'b', 'c'],
                         ),
 
+                        /// 🔵 NAVIGATION ROUTE LINE
+                        if (_routePoints.isNotEmpty)
+                          PolylineLayer(
+                            polylines: [
+                              Polyline(
+                                points: _routePoints,
+                                color: Colors.blue,
+                                strokeWidth: 4.0,
+                              ),
+                            ],
+                          ),
+
                         /// User Location Marker
                         MarkerLayer(
                           markers: [
@@ -84,7 +121,7 @@ class _MapScreenState extends State<MapScreen> {
                         MarkerLayer(
                           markers: provider.restaurants.map((restaurant) {
                             return Marker(
-                              point: LatLng(restaurant.lat, restaurant.lon),
+                              point: LatLng(restaurant.latitude, restaurant.longitude),
                               child: GestureDetector(
                                 onTap: () => _onMarkerTap(restaurant),
                                 child: Icon(
@@ -101,9 +138,53 @@ class _MapScreenState extends State<MapScreen> {
                       ],
                     ),
 
+                    /// 🏠 LOGO / HOME BUTTON
+                    Positioned(
+                      top: 16,
+                      left: 16,
+                      child: GestureDetector(
+                        onTap: () {
+                          Navigator.pushNamed(context, '/dashboard');
+                        },
+                        child: Container(
+                          padding: EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.restaurant_menu,
+                                color: Colors.orange,
+                                size: 24,
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'SaLi',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.orange,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
                     /// 🔍 SEARCH BAR
                     Positioned(
-                      top: 50,
+                      top: 76,
                       left: 16,
                       right: 16,
                       child: _buildSearchBar(),
@@ -111,10 +192,11 @@ class _MapScreenState extends State<MapScreen> {
 
                     /// 🎯 FILTER BUTTON
                     Positioned(
-                      top: 110,
+                      top: 136,
                       right: 16,
                       child: FloatingActionButton(
                         mini: true,
+                        heroTag: 'filter_button',
                         onPressed: _openFilterDialog,
                         child: Icon(Icons.filter_list),
                       ),
@@ -125,6 +207,7 @@ class _MapScreenState extends State<MapScreen> {
                       bottom: 100,
                       right: 16,
                       child: FloatingActionButton(
+                        heroTag: 'recenter_button',
                         onPressed: _recenterMap,
                         child: Icon(Icons.my_location),
                       ),
@@ -135,10 +218,24 @@ class _MapScreenState extends State<MapScreen> {
                       bottom: 30,
                       right: 16,
                       child: FloatingActionButton(
+                        heroTag: 'favorites_button',
                         onPressed: () => Navigator.pushNamed(context, '/favorites'),
                         child: Icon(Icons.star),
                       ),
                     ),
+
+                    /// 🛑 STOP NAVIGATION BUTTON
+                    if (_navigationDestination != null)
+                      Positioned(
+                        bottom: 170,
+                        right: 16,
+                        child: FloatingActionButton(
+                          heroTag: 'stop_navigation_button',
+                          backgroundColor: Colors.red,
+                          onPressed: _stopNavigation,
+                          child: Icon(Icons.close, color: Colors.white),
+                        ),
+                      ),
 
                     /// Loading indicator
                     if (provider.isLoading)
@@ -167,6 +264,80 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                   ],
                 ),
+          bottomNavigationBar: _navigationDestination != null
+              ? Container(
+                  padding: EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade700,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black26,
+                        blurRadius: 10,
+                        offset: Offset(0, -2),
+                      ),
+                    ],
+                  ),
+                  child: SafeArea(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Navigating',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              if (_routeDistance != null && _routeDistance! > 0)
+                                Row(
+                                  children: [
+                                    Icon(Icons.straighten, color: Colors.white, size: 16),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      '${(_routeDistance! / 1000).toStringAsFixed(1)} km',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    if (_routeDuration != null && _routeDuration! > 0) ...[
+                                      SizedBox(width: 16),
+                                      Icon(Icons.access_time, color: Colors.white, size: 16),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        '${(_routeDuration! / 60).round()} min',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: _stopNavigation,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.red,
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                          ),
+                          child: Text('Stop'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : null,
         );
       },
     );
@@ -203,7 +374,7 @@ class _MapScreenState extends State<MapScreen> {
                   icon: Icon(Icons.clear),
                   onPressed: () {
                     _searchController.clear();
-                    context.read<RestaurantProvider>().fetchNearbyRestaurants();
+                    context.read<RestaurantProvider>().searchRestaurants('');
                   },
                 )
               : null,
@@ -214,7 +385,9 @@ class _MapScreenState extends State<MapScreen> {
           context.read<RestaurantProvider>().searchRestaurants(query);
         },
         onChanged: (query) {
-          setState(() {});
+          // Trigger search on every keystroke for real-time results
+          context.read<RestaurantProvider>().searchRestaurants(query);
+          setState(() {}); // Update UI to show/hide clear button
         },
       ),
     );
@@ -228,8 +401,8 @@ class _MapScreenState extends State<MapScreen> {
         
         return Container(
           padding: EdgeInsets.all(16),
-          height: 300,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -250,39 +423,65 @@ class _MapScreenState extends State<MapScreen> {
                 ],
               ),
               SizedBox(height: 8),
+              Text("Type: ${restaurant.type ?? 'Restaurant'}"),
+              Text("Municipality: ${restaurant.municipality ?? 'La Union'}"),
+              Text("Category: ${restaurant.category ?? 'Restaurant'}"),
               if (restaurant.cuisine != null)
                 Text("Cuisine: ${restaurant.cuisine}"),
               if (restaurant.address != null)
                 Text("Address: ${restaurant.address}"),
-              if (restaurant.rating != null)
-                Text("Rating: ⭐ ${restaurant.rating}"),
-              if (restaurant.isOpen != null)
-                Text(
-                  restaurant.isOpen! ? "Open Now" : "Closed",
-                  style: TextStyle(
-                    color: restaurant.isOpen! ? Colors.green : Colors.red,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
               SizedBox(height: 16),
 
               Row(
                 children: [
-                  ElevatedButton.icon(
-                    onPressed: () => _openExternalMap(
-                      restaurant.lat,
-                      restaurant.lon,
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        _startNavigation(restaurant);
+                        Navigator.pop(context);
+                      },
+                      icon: Icon(Icons.navigation),
+                      label: Text("Navigate"),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue,
+                        foregroundColor: Colors.white,
+                      ),
                     ),
-                    icon: Icon(Icons.navigation),
-                    label: Text("Navigate"),
                   ),
                   SizedBox(width: 10),
-                  ElevatedButton.icon(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close),
-                    label: Text("Close"),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => RestaurantDetailsScreen(restaurant: restaurant),
+                          ),
+                        );
+                      },
+                      icon: Icon(Icons.star),
+                      label: Text("Reviews"),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
                   ),
                 ],
+              ),
+              SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () => Navigator.pop(context),
+                  icon: Icon(Icons.close),
+                  label: Text("Close"),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.grey,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
               ),
             ],
           ),
@@ -296,6 +495,101 @@ class _MapScreenState extends State<MapScreen> {
       context: context,
       builder: (_) => FilterDialog(),
     );
+  }
+
+  void _startNavigation(restaurant) async {
+    final provider = context.read<RestaurantProvider>();
+    if (provider.userLocation == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Location not available'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isLoadingRoute = true;
+      _navigationDestination = LatLng(restaurant.latitude, restaurant.longitude);
+    });
+
+    try {
+      // Get route from routing service
+      final routeInfo = await _routingService.getRouteWithInfo(
+        provider.userLocation!,
+        _navigationDestination!,
+      );
+
+      setState(() {
+        _routePoints = routeInfo['route'] as List<LatLng>;
+        _routeDistance = routeInfo['distance'] as double?;
+        _routeDuration = routeInfo['duration'] as double?;
+        _isLoadingRoute = false;
+      });
+
+      // Center map to show both points
+      _fitBounds(_routePoints);
+    } catch (e) {
+      setState(() {
+        _isLoadingRoute = false;
+      });
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not calculate route'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  void _stopNavigation() {
+    setState(() {
+      _navigationDestination = null;
+      _routePoints = [];
+      _routeDistance = null;
+      _routeDuration = null;
+    });
+  }
+
+  void _fitBounds(List<LatLng> points) {
+    if (points.isEmpty) return;
+
+    double minLat = points.first.latitude;
+    double maxLat = points.first.latitude;
+    double minLon = points.first.longitude;
+    double maxLon = points.first.longitude;
+
+    for (var point in points) {
+      if (point.latitude < minLat) minLat = point.latitude;
+      if (point.latitude > maxLat) maxLat = point.latitude;
+      if (point.longitude < minLon) minLon = point.longitude;
+      if (point.longitude > maxLon) maxLon = point.longitude;
+    }
+
+    final center = LatLng(
+      (minLat + maxLat) / 2,
+      (minLon + maxLon) / 2,
+    );
+
+    // Calculate appropriate zoom level
+    final latDiff = maxLat - minLat;
+    final lonDiff = maxLon - minLon;
+    final maxDiff = latDiff > lonDiff ? latDiff : lonDiff;
+    
+    double zoom = 15;
+    if (maxDiff > 0.1) {
+      zoom = 11;
+    } else if (maxDiff > 0.05) {
+      zoom = 12;
+    } else if (maxDiff > 0.02) {
+      zoom = 13;
+    } else if (maxDiff > 0.01) {
+      zoom = 14;
+    }
+
+    _mapController.move(center, zoom);
   }
 
   void _openExternalMap(double lat, double lon) async {

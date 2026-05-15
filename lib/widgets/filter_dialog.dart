@@ -8,17 +8,31 @@ class FilterDialog extends StatefulWidget {
 }
 
 class _FilterDialogState extends State<FilterDialog> {
-  late double _maxDistance;
-  late String? _selectedCuisine;
-  late bool _openNowOnly;
+  late String _selectedCategory;
+  late String _selectedMunicipality;
+  List<String> _categories = [];
+  List<String> _municipalities = [];
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
     final provider = context.read<RestaurantProvider>();
-    _maxDistance = provider.maxDistance;
-    _selectedCuisine = provider.cuisineFilter;
-    _openNowOnly = provider.openNowOnly;
+    _selectedCategory = provider.categoryFilter;
+    _selectedMunicipality = provider.municipalityFilter;
+    _loadFilterOptions();
+  }
+
+  Future<void> _loadFilterOptions() async {
+    final provider = context.read<RestaurantProvider>();
+    final categories = await provider.getCategories();
+    final municipalities = await provider.getMunicipalities();
+    
+    setState(() {
+      _categories = categories;
+      _municipalities = municipalities;
+      _isLoading = false;
+    });
   }
 
   @override
@@ -28,120 +42,121 @@ class _FilterDialogState extends State<FilterDialog> {
         return Container(
           padding: EdgeInsets.all(16),
           height: 400,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Filters',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        _maxDistance = 0; // Set to "none"
-                        _selectedCuisine = null;
-                        _openNowOnly = false;
-                      });
-                    },
-                    child: Text('Clear All'),
-                  ),
-                ],
-              ),
-              SizedBox(height: 16),
-
-              // Distance Filter
-              Text(
-                'Maximum Distance: ${_getDistanceLabel(_maxDistance)}',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              Slider(
-                value: _maxDistance,
-                min: 0,
-                max: 5000,
-                divisions: 10,
-                onChanged: (value) {
-                  setState(() {
-                    _maxDistance = value;
-                  });
-                },
-              ),
-              SizedBox(height: 16),
-
-              // Cuisine Filter
-              Text(
-                'Cuisine Type',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                child: DropdownButton<String?>(
-                  value: _selectedCuisine,
-                  hint: Text('All Cuisines'),
-                  isExpanded: true,
-                  items: [
-                    DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('All Cuisines'),
+          child: _isLoading
+              ? Center(child: CircularProgressIndicator())
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Filters',
+                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _selectedCategory = 'All';
+                              _selectedMunicipality = 'All';
+                            });
+                          },
+                          child: Text('Clear All'),
+                        ),
+                      ],
                     ),
-                    ...provider.availableCuisines.map((cuisine) {
-                      return DropdownMenuItem<String>(
-                        value: cuisine,
-                        child: Text(cuisine),
-                      );
-                    }).toList(),
+                    SizedBox(height: 24),
+
+                    // Category Filter
+                    Text(
+                      'Category',
+                      style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16),
+                    ),
+                    SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: DropdownButton<String>(
+                        value: _selectedCategory,
+                        isExpanded: true,
+                        underline: SizedBox(),
+                        items: _categories.map((category) {
+                          return DropdownMenuItem<String>(
+                            value: category,
+                            child: Text(category),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          setState(() {
+                            _selectedCategory = value ?? 'All';
+                          });
+                        },
+                      ),
+                    ),
+                    SizedBox(height: 24),
+
+                    // Municipality Filter
+                    Text(
+                      'Municipality',
+                      style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16),
+                    ),
+                    SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: DropdownButton<String>(
+                        value: _selectedMunicipality,
+                        isExpanded: true,
+                        underline: SizedBox(),
+                        items: _municipalities.map((municipality) {
+                          return DropdownMenuItem<String>(
+                            value: municipality,
+                            child: Text(municipality),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          setState(() {
+                            _selectedMunicipality = value ?? 'All';
+                          });
+                        },
+                      ),
+                    ),
+
+                    Spacer(),
+
+                    // Apply Button
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: () async {
+                          await provider.setCategoryFilter(_selectedCategory);
+                          await provider.setMunicipalityFilter(_selectedMunicipality);
+                          Navigator.pop(context);
+                        },
+                        child: Text(
+                          'Apply Filters',
+                          style: TextStyle(fontSize: 16),
+                        ),
+                      ),
+                    ),
                   ],
-                  onChanged: (value) {
-                    setState(() {
-                      _selectedCuisine = value;
-                    });
-                  },
                 ),
-              ),
-              SizedBox(height: 16),
-
-              // Open Now Filter
-              CheckboxListTile(
-                title: Text('Open Now Only'),
-                value: _openNowOnly,
-                onChanged: (value) {
-                  setState(() {
-                    _openNowOnly = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-              ),
-
-              Spacer(),
-
-              // Apply Button
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    provider.setMaxDistance(_maxDistance);
-                    provider.setCuisineFilter(_selectedCuisine);
-                    provider.setOpenNowFilter(_openNowOnly);
-                    Navigator.pop(context);
-                  },
-                  child: Text('Apply Filters'),
-                ),
-              ),
-            ],
-          ),
         );
       },
     );
-  }
-
-  String _getDistanceLabel(double distance) {
-    if (distance == 0) {
-      return 'No limit';
-    }
-    return '${(distance / 1000).toStringAsFixed(1)} km';
   }
 }

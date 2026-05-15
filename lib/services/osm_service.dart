@@ -3,62 +3,100 @@ import 'package:http/http.dart' as http;
 import '../models/restaurant.dart';
 
 class OsmService {
-  static const String _overpassUrl = 'https://overpass-api.de/api/interpreter';
+  // Use alternative Overpass API servers
+  static const List<String> _overpassUrls = [
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.openstreetmap.ru/api/interpreter',
+  ];
   
-  Future<List<Restaurant>> fetchNearbyRestaurants(
-    double lat, 
-    double lon, 
-    {int radius = 1000}
-  ) async {
-    try {
-      final query = '''
-        [out:json][timeout:25];
-        (
-          node["amenity"="restaurant"](around:$radius,$lat,$lon);
-          node["amenity"="cafe"](around:$radius,$lat,$lon);
-          node["amenity"="fast_food"](around:$radius,$lat,$lon);
-          node["amenity"="bar"](around:$radius,$lat,$lon);
-        );
-        out;
-      ''';
+  int _currentServerIndex = 0;
+  
+  // La Union bounding box coordinates
+  static const double laUnionMinLat = 16.0;
+  static const double laUnionMaxLat = 16.9;
+  static const double laUnionMinLon = 120.2;
+  static const double laUnionMaxLon = 120.5;
+  
+  // La Union center (San Juan area)
+  static const double laUnionCenterLat = 16.6765;
+  static const double laUnionCenterLon = 120.3412;
 
-      final response = await http.post(
-        Uri.parse(_overpassUrl),
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: query,
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final elements = data['elements'] as List;
+  Future<List<Restaurant>> fetchLaUnionRestaurants() async {
+    // Try each server until one works
+    for (int i = 0; i < _overpassUrls.length; i++) {
+      try {
+        final serverUrl = _overpassUrls[(_currentServerIndex + i) % _overpassUrls.length];
+        print('Trying Overpass server: $serverUrl');
         
-        return elements
-            .map((element) => Restaurant.fromOsmData(element))
-            .where((restaurant) => restaurant.name != 'Unknown Restaurant')
-            .toList();
-      } else {
-        throw Exception('Failed to fetch restaurants: ${response.statusCode}');
+        final query = '''
+          [out:json][timeout:30];
+          (
+            node["amenity"="restaurant"]($laUnionMinLat,$laUnionMinLon,$laUnionMaxLat,$laUnionMaxLon);
+            node["amenity"="cafe"]($laUnionMinLat,$laUnionMinLon,$laUnionMaxLat,$laUnionMaxLon);
+            node["amenity"="fast_food"]($laUnionMinLat,$laUnionMinLon,$laUnionMaxLat,$laUnionMaxLon);
+            node["amenity"="bar"]($laUnionMinLat,$laUnionMinLon,$laUnionMaxLat,$laUnionMaxLon);
+            node["amenity"="food_court"]($laUnionMinLat,$laUnionMinLon,$laUnionMaxLat,$laUnionMaxLon);
+          );
+          out body;
+          >;
+          out skel qt;
+        ''';
+
+        final response = await http.post(
+          Uri.parse(serverUrl),
+          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          body: query,
+        ).timeout(
+          Duration(seconds: 45),
+        );
+
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          final elements = data['elements'] as List;
+          
+          // Remember this working server
+          _currentServerIndex = (_currentServerIndex + i) % _overpassUrls.length;
+          print('Successfully fetched ${elements.length} elements from $serverUrl');
+          
+          return elements
+              .where((element) => element['type'] == 'node')
+              .map((element) => Restaurant.fromOsmData(element))
+              .where((restaurant) => restaurant.name != 'Unknown Restaurant')
+              .toList();
+        } else {
+          print('Server $serverUrl returned status: ${response.statusCode}');
+          continue; // Try next server
+        }
+      } catch (e) {
+        print('Error with server ${_overpassUrls[(_currentServerIndex + i) % _overpassUrls.length]}: $e');
+        if (i == _overpassUrls.length - 1) {
+          // Last server also failed
+          throw Exception('All Overpass servers failed. Please try again later.');
+        }
+        continue; // Try next server
+      }
+    }
+    
+    throw Exception('Failed to fetch restaurants from all servers');
       }
     } catch (e) {
       print('Error fetching restaurants: $e');
-      return _getFallbackRestaurants(lat, lon);
+      return [];
     }
   }
 
-  Future<List<Restaurant>> searchRestaurants(
-    String query, 
-    double lat, 
-    double lon,
-    {int radius = 2000}
-  ) async {
+  Future<List<Restaurant>> searchRestaurants(String query) async {
     try {
       final overpassQuery = '''
         [out:json][timeout:25];
         (
-          node["amenity"~"restaurant|cafe|fast_food|bar"]["name"~"$query",i](around:$radius,$lat,$lon);
-          node["cuisine"~"$query",i](around:$radius,$lat,$lon);
+          node["amenity"~"restaurant|cafe|fast_food|bar|food_court"]["name"~"$query",i]($laUnionMinLat,$laUnionMinLon,$laUnionMaxLat,$laUnionMaxLon);
+          node["cuisine"~"$query",i]($laUnionMinLat,$laUnionMinLon,$laUnionMaxLat,$laUnionMaxLon);
         );
-        out;
+        out body;
+        >;
+        out skel qt;
       ''';
 
       final response = await http.post(
@@ -72,6 +110,7 @@ class OsmService {
         final elements = data['elements'] as List;
         
         return elements
+            .where((element) => element['type'] == 'node')
             .map((element) => Restaurant.fromOsmData(element))
             .where((restaurant) => restaurant.name != 'Unknown Restaurant')
             .toList();
@@ -82,41 +121,5 @@ class OsmService {
       print('Error searching restaurants: $e');
       return [];
     }
-  }
-
-  List<Restaurant> _getFallbackRestaurants(double lat, double lon) {
-    // Fallback data when API fails
-    return [
-      Restaurant(
-        id: '1',
-        name: 'Cafe Latte',
-        lat: lat + 0.001,
-        lon: lon + 0.001,
-        cuisine: 'Cafe',
-        rating: 4.5,
-        address: 'Sample Address 1',
-        isOpen: true,
-      ),
-      Restaurant(
-        id: '2',
-        name: 'Samgyupsal House',
-        lat: lat - 0.001,
-        lon: lon - 0.001,
-        cuisine: 'Korean',
-        rating: 4.7,
-        address: 'Sample Address 2',
-        isOpen: true,
-      ),
-      Restaurant(
-        id: '3',
-        name: 'Milk Tea Spot',
-        lat: lat + 0.002,
-        lon: lon - 0.002,
-        cuisine: 'Beverage',
-        rating: 4.3,
-        address: 'Sample Address 3',
-        isOpen: false,
-      ),
-    ];
   }
 }
