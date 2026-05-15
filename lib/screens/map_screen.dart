@@ -88,7 +88,8 @@ class _MapScreenState extends State<MapScreen> {
                         TileLayer(
                           urlTemplate:
                               "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-                          subdomains: ['a', 'b', 'c'],
+                          subdomains: const ['a', 'b', 'c'],
+                          userAgentPackageName: 'com.example.sali_resto_app',
                         ),
 
                         /// 🔵 NAVIGATION ROUTE LINE

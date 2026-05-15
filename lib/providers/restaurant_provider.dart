@@ -37,13 +37,21 @@ class RestaurantProvider with ChangeNotifier {
     notifyListeners();
 
     try {
-      // Try to get user location, but don't fail if unavailable
+      // Try to get actual device location first
       try {
+        print('Attempting to get device GPS location...');
         _userLocation = await LocationService.getCurrentLocation();
+        print('GPS location obtained: ${_userLocation!.latitude}, ${_userLocation!.longitude}');
       } catch (e) {
-        // If location fails, use La Union center
-        _userLocation = laUnionCenter;
-        print('Using default location: $e');
+        // If GPS fails, try last known location
+        print('GPS failed, trying last known location: $e');
+        _userLocation = await LocationService.getLastKnownLocation();
+        
+        // If still no location, use La Union center as fallback
+        if (_userLocation == null) {
+          print('No location available, using La Union center');
+          _userLocation = laUnionCenter;
+        }
       }
 
       // Load all restaurants from OSM for La Union

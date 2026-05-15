@@ -45,7 +45,10 @@ class OsmService {
 
         final response = await http.post(
           Uri.parse(serverUrl),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'SaLiRestoApp/1.0 (Flutter; contact: your-email@example.com)',
+          },
           body: query,
         ).timeout(
           Duration(seconds: 45),
@@ -79,15 +82,12 @@ class OsmService {
     }
     
     throw Exception('Failed to fetch restaurants from all servers');
-      }
-    } catch (e) {
-      print('Error fetching restaurants: $e');
-      return [];
-    }
   }
 
   Future<List<Restaurant>> searchRestaurants(String query) async {
     try {
+      final serverUrl = _overpassUrls[_currentServerIndex];
+      
       final overpassQuery = '''
         [out:json][timeout:25];
         (
@@ -100,8 +100,11 @@ class OsmService {
       ''';
 
       final response = await http.post(
-        Uri.parse(_overpassUrl),
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        Uri.parse(serverUrl),
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'SaLiRestoApp/1.0 (Flutter; contact: your-email@example.com)',
+        },
         body: overpassQuery,
       );
 
