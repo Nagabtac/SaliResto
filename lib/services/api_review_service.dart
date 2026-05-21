@@ -7,7 +7,7 @@ import '../models/review.dart';
 class ApiReviewService {
   // Use local IP address for mobile devices to connect to backend
   // Change this to your computer's IP address when running on physical device
-  static const String _baseUrl = 'http://192.168.5.213:3000/api';
+  static const String _baseUrl = 'http://192.168.5.213:3001/api';
 
   /// Saves [review] to the database via API.
   Future<void> addReview(Review review) async {
